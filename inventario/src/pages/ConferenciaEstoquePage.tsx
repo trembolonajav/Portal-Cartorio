@@ -1,4 +1,5 @@
 import { checkLabel, conferenceDate } from "@/components/ConferenceHistory";
+import PreCadastroDialog from "@/components/conferencia/PreCadastroDialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -61,12 +62,6 @@ const ConferenciaEstoquePage = () => {
   const [conditionNotes, setConditionNotes] = useState("");
   const [uploading, setUploading] = useState(false);
   const [newItemOpen, setNewItemOpen] = useState(false);
-  const [newItemType, setNewItemType] = useState("Teclado");
-  const [newItemDescription, setNewItemDescription] = useState("");
-  const [newItemManufacturer, setNewItemManufacturer] = useState("");
-  const [newItemModel, setNewItemModel] = useState("");
-  const [newItemSerial, setNewItemSerial] = useState("");
-  const [newItemNotes, setNewItemNotes] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const stockAssets = useMemo(() => assets
@@ -141,53 +136,6 @@ const ConferenciaEstoquePage = () => {
   const uploadPhotos = async (checkId?: number) => {
     if (!checkId) return;
     for (const photo of photos) await inventoryApi.uploadCheckPhoto(checkId, photo);
-  };
-
-  const resetNewItem = () => {
-    setNewItemOpen(false);
-    setNewItemType("Teclado");
-    setNewItemDescription("");
-    setNewItemManufacturer("");
-    setNewItemModel("");
-    setNewItemSerial("");
-    setNewItemNotes("");
-    setPhotos([]);
-    resetAssessment();
-  };
-
-  const createUnregisteredItem = async () => {
-    if (!newItemType.trim() || !newItemDescription.trim() || !conditionNotes.trim() || photos.length === 0) return;
-    setUploading(true);
-    let createdCode: string | null = null;
-    try {
-      const item = await inventoryApi.createUnregisteredStockItem({
-        type: newItemType.trim(),
-        description: newItemDescription.trim(),
-        manufacturer: newItemManufacturer.trim() || undefined,
-        model: newItemModel.trim() || undefined,
-        serialNumber: newItemSerial.trim() || undefined,
-        notes: newItemNotes.trim() || undefined,
-        conditionGrade,
-        functionalStatus,
-        conditionNotes: conditionNotes.trim(),
-      });
-      createdCode = item.provisionalCode;
-      for (const photo of photos) await inventoryApi.uploadUnregisteredStockItemPhoto(item.id, photo);
-      toast.success(`${item.provisionalCode} enviado para Conferências · ${photos.length} foto(s)`);
-      resetNewItem();
-      // A gestão dos pendentes fica em /conferencias, que o estagiário não acessa.
-      if (canManagePending) navigate("/conferencias?tab=pendentes");
-    } catch (error) {
-      if (createdCode) {
-        // O cadastro já existe: manter o formulário aberto geraria duplicidade ao reenviar.
-        resetNewItem();
-        toast.error(`${createdCode} foi salvo, mas houve falha no envio das fotos. Complete em Conferências.`);
-      } else {
-        toast.error(error instanceof Error ? error.message : "Falha ao salvar item sem cadastro");
-      }
-    } finally {
-      setUploading(false);
-    }
   };
 
   const confirmFound = async () => {
@@ -462,32 +410,13 @@ const ConferenciaEstoquePage = () => {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={newItemOpen} onOpenChange={(open) => !open && !uploading && resetNewItem()}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-sm">
-          <DialogHeader><DialogTitle>Novo item sem cadastro</DialogTitle></DialogHeader>
-          <p className="text-[11px] text-muted-foreground">Será criado um código provisório. Nenhum número patrimonial será inventado.</p>
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5"><Label className="text-xs">Tipo *</Label><Input value={newItemType} onChange={(event) => setNewItemType(event.target.value)} placeholder="Teclado" /></div>
-              <div className="space-y-1.5"><Label className="text-xs">Descrição *</Label><Input value={newItemDescription} onChange={(event) => setNewItemDescription(event.target.value)} placeholder="Teclado USB preto" /></div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1.5"><Label className="text-xs">Fabricante</Label><Input value={newItemManufacturer} onChange={(event) => setNewItemManufacturer(event.target.value)} /></div>
-              <div className="space-y-1.5"><Label className="text-xs">Modelo</Label><Input value={newItemModel} onChange={(event) => setNewItemModel(event.target.value)} /></div>
-            </div>
-            <div className="space-y-1.5"><Label className="text-xs">Número de série</Label><Input value={newItemSerial} onChange={(event) => setNewItemSerial(event.target.value)} /></div>
-            <div className="space-y-1.5"><Label className="text-xs">Observações</Label><Textarea value={newItemNotes} onChange={(event) => setNewItemNotes(event.target.value)} rows={2} placeholder="Estado, defeitos, etiqueta apagada..." /></div>
-            {assessmentSection}
-            {photoSection}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" size="sm" onClick={resetNewItem} disabled={uploading}>Cancelar</Button>
-            <Button size="sm" onClick={() => void createUnregisteredItem()} disabled={uploading || !newItemType.trim() || !newItemDescription.trim() || !conditionNotes.trim() || photos.length === 0}>
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <><Plus className="mr-1 h-4 w-4" />Salvar pendente</>}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <PreCadastroDialog
+        open={newItemOpen}
+        onClose={() => setNewItemOpen(false)}
+        defaultType="Teclado"
+        // A gestão dos pendentes fica em /conferencias, que o estagiário não acessa.
+        onCreated={() => { if (canManagePending) navigate("/conferencias?tab=pendentes"); }}
+      />
     </div>
   );
 };

@@ -1,12 +1,13 @@
 import { conferenceDate } from "@/components/ConferenceHistory";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, ChevronRight, CheckCircle2, LogOut, PackagePlus, Warehouse } from "lucide-react";
+import { Search, ChevronRight, CheckCircle2, LogOut, PackagePlus, Plus, Warehouse } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useInventoryStore } from "@/features/inventory-map/store/useInventoryStore";
 import { useAuthStore } from "@/features/auth/store/useAuthStore";
 import type { Asset, Station } from "@/features/inventory-map/types/inventoryMap.types";
 import { inventoryApi, type ApiHistoryEvent, type ApiPhysicalCheck } from "@/lib/inventory-api";
+import PreCadastroDialog from "@/components/conferencia/PreCadastroDialog";
 
 type StationStat = { checked: number; total: number; issues: number };
 
@@ -27,6 +28,8 @@ const dotColor = (s: StationStat) => {
 const ConferenciaPage = () => {
   const navigate = useNavigate();
   const spaces = useInventoryStore((s) => s.spaces);
+  // Pré-cadastro de item de uso do departamento (sem estação nem pessoa).
+  const [departmentItem, setDepartmentItem] = useState<{ id: string; name: string } | null>(null);
   const stations = useInventoryStore((s) => s.stations);
   const assets = useInventoryStore((s) => s.assets);
   const getAssetsForStation = useInventoryStore((s) => s.getAssetsForStation);
@@ -88,7 +91,9 @@ const ConferenciaPage = () => {
         unit: sp ? rootUnit(sp.id) : "Sem unidade",
         floor: sp ? floorName(sp.id) : "",
         name: sp?.name ?? "Sem departamento",
-        stations: sts.sort((a, b) => a.code.localeCompare(b.code)),
+        // "Itens do departamento" (uso geral do setor) fica numa caixa própria, fora das estações.
+        department: sts.find((st) => st.departmentGeneral),
+        stations: sts.filter((st) => !st.departmentGeneral).sort((a, b) => a.code.localeCompare(b.code)),
       };
     });
     return items.sort((a, b) => a.unit.localeCompare(b.unit) || a.floor.localeCompare(b.floor) || a.name.localeCompare(b.name));
@@ -145,13 +150,46 @@ const ConferenciaPage = () => {
         </section>
         {groups.map((g) => {
           const visibleStations = g.stations.filter(matchStation);
-          if (visibleStations.length === 0) return null;
+          const showDepartment = !!g.department && matchStation(g.department);
+          if (visibleStations.length === 0 && !showDepartment) return null;
+          const depAssets = g.department ? getAssetsForStation(g.department.id) : [];
+          const depStat = statOf(depAssets);
           return (
             <section key={g.spaceId} className="overflow-hidden rounded-xl border border-border bg-card">
-              <div className="border-b border-border bg-paper-2 px-3 py-2">
-                <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{g.unit}{g.floor ? ` · ${g.floor}` : ""}</div>
-                <div className="text-sm font-semibold text-primary">{g.name}</div>
+              <div className="flex items-center gap-2 border-b border-border bg-paper-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] uppercase tracking-wider text-muted-foreground">{g.unit}{g.floor ? ` · ${g.floor}` : ""}</div>
+                  <div className="text-sm font-semibold text-primary">{g.name}</div>
+                </div>
+                {g.spaceId !== "__none__" && !g.department && (
+                  <button onClick={() => setDepartmentItem({ id: g.spaceId, name: g.name })}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-brass/40 bg-card px-2 py-1 text-[11px] font-medium text-brass-ink active:bg-brass/[0.06]"
+                    title="Pré-cadastro de item sem patrimônio de uso do departamento (móveis, bancos, filtro…)">
+                    <PackagePlus className="h-3.5 w-3.5" />Item do departamento
+                  </button>
+                )}
               </div>
+              {showDepartment && g.department && (
+                <div className="flex items-stretch border-b border-border bg-brass/[0.05]">
+                  <button onClick={() => navigate(`/conferencia/estacao/${g.department!.id}`)}
+                    className="flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left active:bg-brass/[0.08]">
+                    <PackagePlus className="h-4 w-4 shrink-0 text-brass-ink" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[13px] font-semibold text-brass-ink">Itens do departamento</span>
+                        {g.department.lastConferenceAt && <CheckCircle2 className="h-3.5 w-3.5 text-success" />}
+                      </div>
+                      <div className="truncate text-[12px] text-muted-foreground">Uso geral do setor · {depStat.checked}/{depStat.total} conferidos</div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60" />
+                  </button>
+                  <button onClick={() => setDepartmentItem({ id: g.spaceId, name: g.name })}
+                    className="flex shrink-0 items-center gap-1 border-l border-border px-3 text-[11px] font-medium text-brass-ink active:bg-brass/[0.08]"
+                    title="Pré-cadastro de item sem patrimônio de uso do departamento">
+                    <Plus className="h-3.5 w-3.5" />Sem patrimônio
+                  </button>
+                </div>
+              )}
               <ul className="divide-y divide-border/60">
                 {visibleStations.map((st) => {
                   const assets = getAssetsForStation(st.id);
@@ -186,6 +224,7 @@ const ConferenciaPage = () => {
           );
         })}
       </main>
+      <PreCadastroDialog open={!!departmentItem} onClose={() => setDepartmentItem(null)} department={departmentItem ?? undefined} />
     </div>
   );
 };

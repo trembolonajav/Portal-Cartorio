@@ -13,6 +13,9 @@ public record UnregisteredStockItemRequest(
     @Size(max = 2000) String notes,
     @NotBlank @Pattern(regexp = "GOOD|FAIR|POOR|UNSERVICEABLE") String conditionGrade,
     @NotBlank @Pattern(regexp = "WORKING|PARTIALLY_WORKING|NOT_WORKING") String functionalStatus,
-    @NotBlank @Size(max = 1000) String conditionNotes
+    @NotBlank @Size(max = 1000) String conditionNotes,
+    Long spaceId,
+    Long stationId,
+    @Size(max = 40) String tagNumber
 ) {
 }

@@ -41,6 +41,7 @@ export interface ApiStation {
   positionY: number | null;
   positionRotation: number | null;
   partitionSide?: string | null;
+  departmentGeneral?: boolean;
   lastConferenceAt: string | null;
   lastConferenceBy: string | null;
   lastInventoryCheckAt: string | null;
@@ -195,6 +196,12 @@ export interface ApiUnregisteredStockItem {
   model: string | null;
   serialNumber: string | null;
   notes: string | null;
+  spaceId?: number | null;
+  spaceName?: string | null;
+  stationId?: number | null;
+  stationCode?: string | null;
+  stationName?: string | null;
+  tagNumber?: string | null;
   conditionGrade: string | null;
   functionalStatus: string | null;
   conditionNotes: string | null;
@@ -592,7 +599,7 @@ export const inventoryApi = {
   stockFinalizations: () => apiGet<ApiHistoryEvent[]>("/stock/conference-finalizations"),
   finalizeStockConference: () => apiPost<void>("/stock/finalize-conference"),
   listUnregisteredStockItems: () => apiGet<ApiUnregisteredStockItem[]>("/stock/unregistered-items"),
-  createUnregisteredStockItem: (body: { type: string; description: string; manufacturer?: string; model?: string; serialNumber?: string; notes?: string; conditionGrade: string; functionalStatus: string; conditionNotes: string }) =>
+  createUnregisteredStockItem: (body: { type: string; description: string; manufacturer?: string; model?: string; serialNumber?: string; notes?: string; conditionGrade: string; functionalStatus: string; conditionNotes: string; spaceId?: number; stationId?: number; tagNumber?: string }) =>
     apiPost<ApiUnregisteredStockItem>("/stock/unregistered-items", body),
   uploadUnregisteredStockItemPhoto: (itemId: number | string, file: File | Blob) => {
     const form = new FormData();

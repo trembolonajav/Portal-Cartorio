@@ -56,6 +56,10 @@ public class Station extends BaseEntity {
     @Column(name = "partition_side", length = 10)
     private String partitionSide;
 
+    /** "Itens do departamento": uso geral do setor, não é a estação de uma pessoa. */
+    @Column(name = "department_general", nullable = false)
+    private boolean departmentGeneral;
+
     @Column(name = "last_inventory_check_at")
     private LocalDateTime lastInventoryCheckAt;
 

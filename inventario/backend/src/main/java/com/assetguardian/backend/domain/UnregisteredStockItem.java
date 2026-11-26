@@ -39,6 +39,20 @@ public class UnregisteredStockItem extends BaseEntity {
     @Column(length = 2000)
     private String notes;
 
+    /** Departamento onde o item foi encontrado; nulo = Estoque TI. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "space_id")
+    private Space space;
+
+    /** Estação, quando o item é de uma estação; nulo = uso do próprio departamento. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "station_id")
+    private Station station;
+
+    /** Número da plaqueta, quando o item tiver uma. */
+    @Column(name = "tag_number", length = 40)
+    private String tagNumber;
+
     @Column(name = "condition_grade", length = 30)
     private String conditionGrade;
 

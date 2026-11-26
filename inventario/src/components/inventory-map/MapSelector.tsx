@@ -4,6 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Input } from '@/components/ui/input';
 import type { Space } from '@/features/inventory-map/types/inventoryMap.types';
 import { cn } from '@/lib/utils';
+import { designPlantKeyFor } from './design/designPlants';
 
 export const isSelectableMap = (space: Space) => space.type === 'SECTOR';
 
@@ -29,7 +30,8 @@ export default function MapSelector({ spaces, value, onChange, disabled = false 
   const [expanded, setExpanded] = useState<string | null>(null);
   const sorted = useMemo(() => [...spaces].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)), [spaces]);
   const maps = sorted.filter(isSelectableMap);
-  const selected = maps.find(s => s.id === value);
+  // Um andar com planta desenhada (Térreo) também pode ser aberto inteiro.
+  const selected = maps.find(s => s.id === value) ?? sorted.find(s => s.id === value && designPlantKeyFor(s) === 'terreo');
   const path = (space: Space) => spaceAncestors(space, spaces).map(s => s.name).join(' › ');
   const choose = (id: string) => { onChange(id); setOpen(false); setQuery(''); };
   const mapButton = (space: Space, showPath = false) => (
@@ -59,6 +61,7 @@ export default function MapSelector({ spaces, value, onChange, disabled = false 
           <span className="flex-1">{space.name}</span><span className="text-xs font-normal text-muted-foreground">{count} {count === 1 ? 'mapa' : 'mapas'}</span>
         </button>
         {active && <div id={`map-floor-${space.id}`} className="ml-4 border-l border-border pl-2">
+          {designPlantKeyFor(space) === 'terreo' && mapButton({ ...space, name: 'Planta completa do andar' })}
           {children.length ? children.map(c => renderBranch(c, visited)) : <p className="p-3 text-xs text-muted-foreground">Nenhum mapa cadastrado</p>}
         </div>}
       </div>;

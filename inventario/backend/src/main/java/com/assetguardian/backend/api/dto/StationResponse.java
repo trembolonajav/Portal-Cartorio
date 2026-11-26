@@ -24,6 +24,7 @@ public record StationResponse(
     Integer positionY,
     Integer positionRotation,
     String partitionSide,
+    boolean departmentGeneral,
     LocalDateTime lastConferenceAt,
     String lastConferenceBy,
     long assetCount

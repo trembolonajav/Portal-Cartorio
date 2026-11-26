@@ -24,6 +24,25 @@ export const BASIC_ENVIRONMENT_ITEMS: EnvironmentPaletteItem[] = [
 ];
 
 export const CUSTOM_FURNITURE_ITEMS: EnvironmentPaletteItem[] = [
+  // Peças do design do Térreo (mesmos tamanhos usados nas plantas).
+  { id: 'mesa-l-creme', kind: 'asset', label: 'Mesa L creme', w: 275, h: 268, assetKey: 'mesa-l-creme.png' },
+  { id: 'banco-espera-tres', kind: 'asset', label: 'Banco de espera · 3 assentos', w: 222, h: 93, assetKey: 'banco-espera-tres.png' },
+  { id: 'mesa-reuniao-oval', kind: 'meeting', label: 'Mesa de reunião oval (vidro)', w: 380, h: 330, assetKey: 'mesa-reuniao-oval.png' },
+  { id: 'impressora-gabinete', kind: 'mfp', label: 'Multifuncional sobre gabinete', w: 124, h: 177, assetKey: 'impressora-gabinete.png' },
+  { id: 'impressora-brother', kind: 'printer', label: 'Impressora Brother', w: 40, h: 35, assetKey: 'impressora-brother.png' },
+  { id: 'purificador-vista-topo', kind: 'asset', label: 'Purificador de água', w: 76, h: 61, assetKey: 'purificador-vista-topo.png' },
+  { id: 'armario-parede-creme', kind: 'cabinet', label: 'Armário de parede creme', w: 240, h: 75, assetKey: 'armario-parede-creme.png' },
+  { id: 'vaso-planta', kind: 'asset', label: 'Vaso de planta', w: 160, h: 158, assetKey: 'vaso-planta.png' },
+  { id: 'balcao-console-marfim', kind: 'asset', label: 'Balcão console marfim', w: 287, h: 88, assetKey: 'balcao-console-marfim.png' },
+  // Peças do design do 1º andar.
+  { id: 'ec-sofa', kind: 'asset', label: 'Sofá', w: 270, h: 120, assetKey: 'ec-sofa.png' },
+  { id: 'ec-mesa-centro', kind: 'asset', label: 'Mesa de centro', w: 180, h: 119, assetKey: 'ec-mesa-centro.png' },
+  { id: 'ec-reuniao8', kind: 'meeting', label: 'Mesa de reunião · 8 lugares', w: 470, h: 266, assetKey: 'ec-reuniao8.png' },
+  { id: 'ec-console-vidro', kind: 'asset', label: 'Console de vidro', w: 382, h: 95, assetKey: 'ec-console-vidro.png' },
+  { id: 'ec-barreira', kind: 'asset', label: 'Barreira de aço inox', w: 410, h: 98, assetKey: 'ec-barreira.png' },
+  { id: 'poltrona-1lugar', kind: 'asset', label: 'Poltrona de 1 lugar', w: 137, h: 147, assetKey: 'poltrona-1lugar.png' },
+  { id: 'tv-pedestal', kind: 'asset', label: 'TV com pedestal', w: 206, h: 179, assetKey: 'tv-pedestal.png' },
+  { id: 'impressora-gabinete-frente', kind: 'mfp', label: 'Multifuncional sobre gabinete (frente)', w: 124, h: 194, assetKey: 'impressora-gabinete-frente.png' },
   { id: 'mesa-reuniao-seis-lugares', kind: 'meeting', label: 'Mesa de reunião — 6 lugares', w: 300, h: 200, assetKey: 'mesa-reuniao-seis-lugares.png' },
   { id: 'mesa-reuniao-tres-lugares', kind: 'meeting', label: 'Mesa oval de reunião — 3 lugares', w: 220, h: 222, assetKey: 'mesa-reuniao-tres-lugares.png', assetCrop: { x: 278, y: 280, width: 694, height: 700, sourceWidth: 1254, sourceHeight: 1254 } },
   { id: 'poltrona-minimalista-topo', kind: 'asset', label: 'Poltrona individual', w: 90, h: 88, assetKey: 'poltrona-minimalista-topo.png', assetCrop: { x: 394, y: 280, width: 602, height: 591, sourceWidth: 1393, sourceHeight: 1129 } },

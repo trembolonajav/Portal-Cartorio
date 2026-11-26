@@ -1,7 +1,8 @@
 import { ConferenceHistory, checkLabel, conferenceDate } from "@/components/ConferenceHistory";
+import PreCadastroDialog from "@/components/conferencia/PreCadastroDialog";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Search, Check, AlertTriangle, X, Plus, Loader2, CheckCircle2, Camera, Trash2 } from "lucide-react";
+import { ArrowLeft, Search, Check, AlertTriangle, X, Plus, Loader2, CheckCircle2, Camera, Trash2, PackagePlus } from "lucide-react";
 import { inventoryApi } from "@/lib/inventory-api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,6 +37,7 @@ const ConferenciaEstacaoPage = () => {
   const navigate = useNavigate();
   const { stationId = "" } = useParams();
   const stations = useInventoryStore((s) => s.stations);
+  const spaces = useInventoryStore((s) => s.spaces);
   const getAssetsForStation = useInventoryStore((s) => s.getAssetsForStation);
   const getEmployeeForStation = useInventoryStore((s) => s.getEmployeeForStation);
   const recordCheck = useInventoryStore((s) => s.recordCheck);
@@ -45,6 +47,7 @@ const ConferenciaEstacaoPage = () => {
   const getStationForAsset = useInventoryStore((s) => s.getStationForAsset);
 
   const station = useMemo(() => stations.find((s) => s.id === stationId), [stations, stationId]);
+  const departmentName = useMemo(() => spaces.find((sp) => sp.id === station?.spaceId)?.name, [spaces, station?.spaceId]);
   const assets = station ? getAssetsForStation(station.id) : [];
   const employee = station ? getEmployeeForStation(station.id) : null;
 
@@ -86,6 +89,7 @@ const ConferenciaEstacaoPage = () => {
   const emptyNovo = { assetCode: "", type: "", manufacturer: "", model: "", serialNumber: "", status: "ACTIVE" as AssetStatus, notes: "" };
   const [novo, setNovo] = useState(emptyNovo);
   const [savingNovo, setSavingNovo] = useState(false);
+  const [preCadastroOpen, setPreCadastroOpen] = useState(false);
 
   if (!station) {
     return (
@@ -253,8 +257,8 @@ const ConferenciaEstacaoPage = () => {
         <div className="flex items-center gap-2">
           <button onClick={() => navigate("/conferencia")} className="rounded-md p-1.5 text-white/80 hover:bg-white/10"><ArrowLeft className="h-5 w-5" /></button>
           <div className="min-w-0 flex-1">
-            <div className="num-mono text-[13px] font-semibold text-champagne">{station.code}</div>
-            <div className="truncate text-[12px] text-white/80">{employee?.fullName ?? (station.name !== station.code ? station.name : "sem responsável")}</div>
+            <div className="num-mono text-[13px] font-semibold text-champagne">{station.departmentGeneral ? "Itens do departamento" : station.code}</div>
+            <div className="truncate text-[12px] text-white/80">{station.departmentGeneral ? `${departmentName ?? station.name} · uso geral do setor` : employee?.fullName ?? (station.name !== station.code ? station.name : "sem responsável")}</div>
           </div>
           <div className="text-right text-[13px] font-semibold">{checked}/{total}</div>
         </div>
@@ -308,6 +312,10 @@ const ConferenciaEstacaoPage = () => {
           className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brass/40 py-3 text-sm font-medium text-brass-ink active:bg-brass/[0.05]">
           <Plus className="h-4 w-4" />Adicionar patrimônio
         </button>
+        <button onClick={() => setPreCadastroOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-border py-3 text-sm font-medium text-muted-foreground active:bg-paper-2">
+          <PackagePlus className="h-4 w-4" />{station.departmentGeneral ? "Item sem patrimônio do departamento" : "Item sem patrimônio nesta estação"}
+        </button>
       </main>
 
       <footer className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t border-border bg-card p-3">
@@ -360,6 +368,10 @@ const ConferenciaEstacaoPage = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {station.departmentGeneral && station.spaceId
+        ? <PreCadastroDialog open={preCadastroOpen} onClose={() => setPreCadastroOpen(false)} department={{ id: station.spaceId, name: departmentName ?? station.name }} />
+        : <PreCadastroDialog open={preCadastroOpen} onClose={() => setPreCadastroOpen(false)} station={{ id: station.id, code: station.code, name: station.name }} />}
 
       {/* Adicionar patrimônio: digita o código → existe (traz/vincula) ou cadastra novo */}
       <Dialog open={addOpen} onOpenChange={(o) => (o ? setAddOpen(true) : closeAdd())}>

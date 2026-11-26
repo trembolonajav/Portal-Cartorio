@@ -123,6 +123,8 @@ const ConferenciasPage = () => {
     try {
       await inventoryApi.resolveUnregisteredStockItem(resolveItem.id, code);
       await reloadPending();
+      // O patrimônio pode ter entrado na estação/departamento onde foi encontrado.
+      void useInventoryStore.getState().refreshAll();
       toast.success(`${resolveItem.provisionalCode} vinculado ao patrimônio ${code}`);
       setResolveItem(null);
       setResolveCode("");
@@ -328,6 +330,14 @@ const ConferenciasPage = () => {
                     <div className="min-w-0">
                       <div className="num-mono text-[13px] font-semibold text-brass">{item.provisionalCode}</div>
                       <div className="text-sm font-medium text-ink">{item.type} · {item.description}</div>
+                      <div className="mt-0.5 text-[12px] text-ink">
+                        {item.stationCode
+                          ? <>Local: <strong>{item.spaceName ? `${item.spaceName} · ` : ""}{item.stationCode}</strong>{item.stationName && item.stationName !== item.stationCode ? ` (${item.stationName})` : ""}</>
+                          : item.spaceName
+                            ? <>Local: <strong>{item.spaceName}</strong> · uso do departamento</>
+                            : <>Local: <strong>Estoque TI</strong></>}
+                        {" · "}{item.tagNumber ? <>Plaqueta <strong className="num-mono">{item.tagNumber}</strong></> : "sem plaqueta"}
+                      </div>
                       {(item.manufacturer || item.model || item.serialNumber) && (
                         <div className="text-[12px] text-muted-foreground">{[item.manufacturer, item.model, item.serialNumber && `S/N ${item.serialNumber}`].filter(Boolean).join(" · ")}</div>
                       )}
@@ -344,7 +354,7 @@ const ConferenciasPage = () => {
                       <Button variant="outline" size="sm" disabled={busyPendingId === item.id} onClick={() => { setPhotoTarget(item.id); setTimeout(() => pendingPhotoInputRef.current?.click(), 0); }}>
                         <Camera className="mr-1.5 h-3.5 w-3.5" />Adicionar foto
                       </Button>
-                      <Button size="sm" disabled={busyPendingId === item.id} onClick={() => { setResolveItem(item); setResolveCode(""); }}>
+                      <Button size="sm" disabled={busyPendingId === item.id} onClick={() => { setResolveItem(item); setResolveCode(item.tagNumber ?? ""); }}>
                         <Link2 className="mr-1.5 h-3.5 w-3.5" />Vincular cadastro
                       </Button>
                     </div>
@@ -383,6 +393,8 @@ const ConferenciasPage = () => {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader><DialogTitle>Vincular cadastro · {resolveItem?.provisionalCode}</DialogTitle></DialogHeader>
           <p className="text-[12px] text-muted-foreground">Depois de cadastrar o patrimônio normalmente, informe aqui o número definitivo. As fotos e o histórico provisório serão preservados.</p>
+          {resolveItem?.stationCode && <p className="text-[12px] text-ink">Se o patrimônio ainda não tiver local, ele entra na estação <strong>{resolveItem.stationCode}</strong>, onde foi encontrado.</p>}
+          {!resolveItem?.stationCode && resolveItem?.spaceName && <p className="text-[12px] text-ink">Se o patrimônio ainda não tiver local, ele entra no uso geral de <strong>{resolveItem.spaceName}</strong>.</p>}
           <div className="space-y-1.5"><Label className="text-xs">Número do patrimônio cadastrado</Label><Input value={resolveCode} onChange={(event) => setResolveCode(event.target.value)} placeholder="Ex.: 2041" autoFocus /></div>
           <DialogFooter>
             <Button variant="outline" size="sm" onClick={() => setResolveItem(null)}>Cancelar</Button>

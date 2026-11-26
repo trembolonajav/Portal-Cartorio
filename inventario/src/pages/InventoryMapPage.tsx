@@ -4,6 +4,7 @@ import { Boxes, Search, Plus, Map as MapIcon, Pencil, Check, X, Link2 } from 'lu
 import StationSheet from '@/components/inventory-map/StationSheet';
 import IllustratedMap from '@/components/inventory-map/IllustratedMap';
 import MapSelector, { isSelectableMap, spaceAncestors } from '@/components/inventory-map/MapSelector';
+import { designPlantKeyFor } from '@/components/inventory-map/design/designPlants';
 import AppShell from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,7 +29,7 @@ const emptyStation = { code: '', name: '', status: 'ACTIVE' as StationStatus };
 const defaultPos = (idx: number) => ({ x: 30 + (idx % 4) * 230, y: 60 + Math.floor(idx / 4) * 280 });
 
 const newFurnId = () => `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-const LINKABLE_FURNITURE = new Set(['cabinet', 'meeting', 'printer', 'mfp', 'phone', 'asset', 'partition']);
+const LINKABLE_FURNITURE = new Set(['design', 'cabinet', 'meeting', 'printer', 'mfp', 'phone', 'asset', 'partition']);
 // Divisória só recebe o próprio patrimônio; não faz sentido usá-la como ponto de trabalho.
 const ASSET_ONLY_FURNITURE = new Set(['partition']);
 const PARTITION_ASSET_HINT = /divis[oó]ria|biombo|painel divis/i;
@@ -87,7 +88,7 @@ const InventoryMapPage = () => {
       })));
     });
     return () => { alive = false; };
-  }, [activeMap, loadFurniture]);
+  }, [activeMap, loadFurniture, spaces]);
 
   const [mapOpen, setMapOpen] = useState(false);
   const [mapForm, setMapForm] = useState({ name: '', type: 'SECTOR' as SpaceType, parentId: '' });
@@ -96,11 +97,23 @@ const InventoryMapPage = () => {
   const [stationSpace, setStationSpace] = useState<string>('none');
   const [busy, setBusy] = useState(false);
 
-  const activeSpaceName = activeMap === 'all' ? undefined : spaces.find((s) => s.id === activeMap)?.name;
-  const visibleStations = useMemo(
-    () => (activeMap === 'all' ? stations : stations.filter((s) => s.spaceId === activeMap)),
-    [stations, activeMap],
-  );
+  const activeSpace = activeMap === 'all' ? undefined : spaces.find((s) => s.id === activeMap);
+  const activeSpaceName = activeSpace?.name;
+  // Setores do Térreo com planta do design (e o próprio Térreo, que junta dois deles).
+  const designKey = designPlantKeyFor(activeSpace);
+  const visibleStations = useMemo(() => {
+    if (activeMap === 'all') return stations;
+    if (designKey !== 'terreo') return stations.filter((s) => s.spaceId === activeMap);
+    const under = (spaceId?: string) => {
+      let cur = spaces.find((sp) => sp.id === spaceId);
+      while (cur) { if (cur.id === activeMap) return true; cur = spaces.find((sp) => sp.id === cur!.parentId); }
+      return false;
+    };
+    return stations.filter((s) => under(s.spaceId));
+  }, [stations, spaces, activeMap, designKey]);
+
+  // Editor das plantas do design: estrutura (paredes, piso) fica bloqueada até pedir para mostrar.
+  const [showLocked, setShowLocked] = useState(false);
 
   const enterEdit = () => {
     const seed: Record<string, { x: number; y: number }> = {};
@@ -186,7 +199,9 @@ const InventoryMapPage = () => {
       // O layout é a fonte primária do vínculo. Salvá-lo primeiro evita que uma
       // estação aponte para um elemento ainda inexistente se a segunda etapa falhar.
       if (activeMap !== 'all') await saveFurniture(activeMap, furniture);
-      for (const st of visibleStations) {
+      // No Térreo (andar) as mesas ligam estações dos setores: o vínculo e a posição
+      // dessas estações pertencem à planta do setor e não são alterados aqui.
+      for (const st of visibleStations.filter((station) => station.spaceId === activeMap)) {
         const p = positions[st.id];
         const linkedFurniture = furniture.find((item) => item.stationId === st.id);
         if (p || linkedFurniture || st.layoutElementId || partitionSides[st.id]) await inventoryApi.updateStation(st.id, {
@@ -278,6 +293,11 @@ const InventoryMapPage = () => {
               {selectedFurnItem?.kind === 'label' && (
                 <Input value={selectedFurnItem.label ?? ''} onChange={(e) => setFurnLabel(e.target.value)} placeholder="Nome da sala" className="h-8 w-36 text-xs" />
               )}
+              {furniture.some((item) => item.kind === 'design') && (
+                <Button size="sm" variant={showLocked ? 'default' : 'outline'} className="h-8 px-2.5 text-[12px]" onClick={() => { setShowLocked((v) => !v); setSelectedFurn(null); }} title="Paredes, piso e carpete ficam bloqueados para não sair do lugar sem querer">
+                  {showLocked ? 'Estrutura liberada' : 'Mostrar estrutura'}
+                </Button>
+              )}
               <Button size="sm" variant="outline" className="ml-auto h-9" onClick={cancelEdit}><X className="mr-1.5 h-3.5 w-3.5" />Cancelar</Button>
               <Button size="sm" className="h-9" onClick={saveLayout} disabled={savingLayout}><Check className="mr-1.5 h-3.5 w-3.5" />Salvar planta</Button>
             </div>
@@ -345,6 +365,7 @@ const InventoryMapPage = () => {
             onFurnitureChange={setFurniture}
             onSelectFurn={setSelectedFurn}
             wallDraw={wallDraw}
+            showLocked={showLocked}
           />
         </div>
       </div>

@@ -41,6 +41,8 @@ export interface Station {
   positionRotation?: number;
   /** Lado da divisória na tela; ausente = automático. */
   partitionSide?: PartitionSide;
+  /** "Itens do departamento": uso geral do setor (não é a estação de uma pessoa). */
+  departmentGeneral?: boolean;
   lastConferenceAt?: string;
   lastConferenceBy?: string;
 }
@@ -48,6 +50,7 @@ export interface Station {
 // Mobília do ambiente. Pode ser apenas visual ou representar, de forma independente,
 // um ponto de trabalho (stationId) e/ou um patrimônio de mobiliário (assetId).
 export type FurnitureKind =
+  | 'design'
   | 'floor'
   | 'wall'
   | 'partition'
@@ -87,6 +90,16 @@ export interface FurnitureItem {
   stationId?: string;
   /** Patrimônio físico do próprio móvel, separado dos itens da estação. */
   assetId?: string;
+  /** Peça trazida do design: HTML original da peça, preenchendo a caixa do item. */
+  html?: string;
+  /** Guichê do design: a mesa é desenhada com os patrimônios da estação vinculada. */
+  guiche?: boolean;
+  /** Camada da peça no design (z-index original). */
+  designZ?: number;
+  /** Estrutura (paredes, piso): não é selecionada no editor até ser desbloqueada. */
+  locked?: boolean;
+  /** Posição do cartão da estação vinculada, relativa ao canto da peça. */
+  labelOffset?: { x: number; y: number };
   /** Parede desenhada por cantos (polilinha, coords absolutas do canvas). Quando presente,
    * a parede é renderizada como polilinha com emendas limpas, não como retângulo. */
   points?: number[][];

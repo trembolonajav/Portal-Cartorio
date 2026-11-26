@@ -28,6 +28,7 @@ public record StationRequest(
     Integer positionY,
     Integer positionRotation,
     @Pattern(regexp = "AUTO|LEFT|RIGHT|BOTH|NONE")
-    String partitionSide
+    String partitionSide,
+    Boolean departmentGeneral
 ) {
 }

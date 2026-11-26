@@ -43,11 +43,12 @@ const renderStock = () => render(
   </MemoryRouter>,
 );
 
-const submitNewItem = async (container: HTMLElement) => {
+const submitNewItem = async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Item sem cadastro/ }));
   fireEvent.change(await screen.findByPlaceholderText('Teclado USB preto'), { target: { value: 'Teclado novo' } });
   fireEvent.change(screen.getByPlaceholderText(/todas as teclas funcionam/), { target: { value: 'Testado' } });
-  const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+  // O formulário de pré-cadastro tem o próprio campo de foto, dentro do diálogo.
+  const input = screen.getByRole('dialog').querySelector('input[type="file"]') as HTMLInputElement;
   fireEvent.change(input, { target: { files: [new File(['x'], 'foto.jpg', { type: 'image/jpeg' })] } });
   fireEvent.click(await screen.findByRole('button', { name: /Salvar pendente/ }));
 };
@@ -77,16 +78,16 @@ it('does not list or manage pending items on the stock conference screen', async
 });
 
 it('sends an administrator to the conferences screen after saving', async () => {
-  const { container } = renderStock();
-  await submitNewItem(container);
+  renderStock();
+  await submitNewItem();
   expect(await screen.findByText('Tela de conferências')).toBeInTheDocument();
   expect(mock.uploadUnregisteredStockItemPhoto).toHaveBeenCalledTimes(1);
 });
 
 it('keeps the intern on the stock screen after saving', async () => {
   setRole('USER');
-  const { container } = renderStock();
-  await submitNewItem(container);
+  renderStock();
+  await submitNewItem();
   await waitFor(() => expect(mock.uploadUnregisteredStockItemPhoto).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(screen.queryByRole('button', { name: /Salvar pendente/ })).not.toBeInTheDocument());
   expect(screen.queryByText('Tela de conferências')).not.toBeInTheDocument();
@@ -94,8 +95,8 @@ it('keeps the intern on the stock screen after saving', async () => {
 
 it('does not allow a duplicate when the photo upload fails after creating the item', async () => {
   mock.uploadUnregisteredStockItemPhoto.mockRejectedValue(new Error('falha'));
-  const { container } = renderStock();
-  await submitNewItem(container);
+  renderStock();
+  await submitNewItem();
   await waitFor(() => expect(screen.queryByRole('button', { name: /Salvar pendente/ })).not.toBeInTheDocument());
   expect(mock.createUnregisteredStockItem).toHaveBeenCalledTimes(1);
   expect(screen.queryByText('Tela de conferências')).not.toBeInTheDocument();

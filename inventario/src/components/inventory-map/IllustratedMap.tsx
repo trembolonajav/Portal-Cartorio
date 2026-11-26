@@ -6,6 +6,9 @@ import { useInventoryStore } from '@/features/inventory-map/store/useInventorySt
 import type { Asset, AssetCrop, Station, FurnitureItem, PartitionSide } from '@/features/inventory-map/types/inventoryMap.types';
 import EnvironmentLayer from './EnvironmentLayer';
 import WallLayer from './WallLayer';
+import GuicheDesk, { DesignLabel, GUICHE_H, GUICHE_W, guicheDrawn } from './design/GuicheDesk';
+import { ExtraItems, adaptDeskHtml, equipmentPieceKind, isBasicEquipment, isFurnitureAsset } from './design/designDesk';
+import { designPlantKeyFor } from './design/designPlants';
 
 const makeFurnId = () => `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
@@ -42,6 +45,8 @@ interface Props {
   onFurnitureChange?: (items: FurnitureItem[]) => void;
   onSelectFurn?: (id: string | null) => void;
   wallDraw?: boolean;
+  /** Editor: permite selecionar a estrutura bloqueada (paredes, piso). */
+  showLocked?: boolean;
 }
 
 const GRID = 20;
@@ -258,7 +263,7 @@ const TileBody = ({ st, kind, state, sub, assets, rot, animate, partitionSide }:
   </>
 );
 
-const IllustratedMap = ({ search = '', activeSpaceName, spaceId = null, editing = false, positions, rotations, onDragEnd, onRotate, partitionSideOverrides = {}, onPartitionSide, onStationClick, onAssetClick, furniture = [], selectedFurnId = null, onFurnitureChange, onSelectFurn, wallDraw = false }: Props) => {
+const IllustratedMap = ({ search = '', activeSpaceName, spaceId = null, editing = false, positions, rotations, onDragEnd, onRotate, partitionSideOverrides = {}, onPartitionSide, onStationClick, onAssetClick, furniture = [], selectedFurnId = null, onFurnitureChange, onSelectFurn, wallDraw = false, showLocked = false }: Props) => {
   const allStations = useInventoryStore((s) => s.stations);
   const spaces = useInventoryStore((s) => s.spaces);
   const getEmployeeForStation = useInventoryStore((s) => s.getEmployeeForStation);
@@ -324,13 +329,20 @@ const IllustratedMap = ({ search = '', activeSpaceName, spaceId = null, editing 
           <div className="mx-auto flex w-full max-w-[1180px] flex-col gap-5">
             <div style={mono}>VISÃO GERAL · {allStations.length} {allStations.length === 1 ? 'ESTAÇÃO' : 'ESTAÇÕES'} · SELECIONE UM ANDAR PARA MONTAR A PLANTA</div>
             {groups.map((g) => {
-              const items = g.stations.map(makeTile);
-              const total = items.reduce((s, t) => s + t.count, 0);
+              const dep = g.stations.find((st) => st.departmentGeneral);
+              const items = g.stations.filter((st) => !st.departmentGeneral).map(makeTile);
+              const depCount = dep ? getAssetsForStation(dep.id).length : 0;
+              const total = items.reduce((s, t) => s + t.count, 0) + depCount;
               return (
                 <section key={g.key} className="rounded-xl border border-[#DCD7CF] bg-white/70 p-4">
                   <div className="mb-3 flex items-baseline gap-2 border-b border-[#E7E2D9] pb-2">
                     <span className="text-[13px] font-semibold text-primary">{g.label}</span>
-                    <span style={mono}>{g.stations.length} {g.stations.length === 1 ? 'ESTAÇÃO' : 'ESTAÇÕES'} · {total} {total === 1 ? 'ITEM' : 'ITENS'}</span>
+                    <span style={mono}>{items.length} {items.length === 1 ? 'ESTAÇÃO' : 'ESTAÇÕES'} · {total} {total === 1 ? 'ITEM' : 'ITENS'}</span>
+                    {dep && (
+                      <button type="button" onClick={() => onStationClick(dep.id)} className="ml-auto rounded-md border border-[#DCD7CF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#8A6E32] hover:border-[#8A6E32]">
+                        Itens do departamento · {depCount} {depCount === 1 ? 'item' : 'itens'}
+                      </button>
+                    )}
                   </div>
                   <div className="flex flex-wrap gap-3">
                     {items.map(({ st, kind, state, sub, assets, rot }) => (
@@ -358,28 +370,10 @@ const IllustratedMap = ({ search = '', activeSpaceName, spaceId = null, editing 
   }
 
   /* ------------------------------- PLANTA -------------------------------- */
-  const linkedStationIds = new Set(furniture.map((item) => item.stationId).filter((id): id is string => !!id));
-  const mapStations = allStations.filter((s) => s.spaceId === spaceId);
-  const stations = mapStations.filter((s) => !linkedStationIds.has(s.id));
-  const tiles = stations.map((st, idx) => {
-    const t = makeTile(st);
-    const pos: Pos = positions[st.id] ?? (st.positionX != null && st.positionY != null ? { x: st.positionX, y: st.positionY } : { x: 30 + (idx % 4) * 230, y: 60 + Math.floor(idx / 4) * 280 });
-    return { ...t, pos };
-  });
-
-  const linkedFurniture = furniture.map((item) => {
-    const station = item.stationId ? allStations.find((candidate) => candidate.id === item.stationId) : undefined;
-    const stationAssets = station ? getAssetsForStation(station.id) : [];
-    const furnitureAsset = item.assetId ? useInventoryStore.getState().assets.find((asset) => asset.id === item.assetId) : undefined;
-    const employee = station ? getEmployeeForStation(station.id) : undefined;
-    return { item, station, stationAssets, furnitureAsset, employee };
-  }).filter((entry) => entry.station || entry.furnitureAsset);
-  // Um móvel cujo patrimônio já está vinculado a uma estação não conta duas vezes.
-  const assignedAssetIds = new Set(useInventoryStore.getState().assignments.filter((a) => a.status === 'ACTIVE').map((a) => a.assetId));
-  const totalItems = tiles.reduce((s, t) => s + t.count, 0)
-    + linkedFurniture.reduce((sum, entry) => sum + entry.stationAssets.length + (entry.furnitureAsset && !assignedAssetIds.has(entry.furnitureAsset.id) ? 1 : 0), 0);
-  const canvasH = Math.max(560, ...tiles.map((t) => t.pos.y + 300), ...furniture.map((f) => f.y + f.height + 40));
-  const canvasW = Math.max(1060, ...tiles.map((t) => t.pos.x + TILE_W + 60), ...furniture.map((f) => f.x + f.width + 60));
+  // Plantas do design: as peças do design são itens do layout (editáveis) e as mesas
+  // ficam ligadas às estações. O Térreo (andar) tem a sua própria planta, com as mesas
+  // ligadas às estações dos setores.
+  const isDesign = furniture.some((f) => f.kind === 'design');
 
   const onPointerDown = (e: React.PointerEvent, id: string, pos: Pos) => {
     if (!editing) return;
@@ -392,132 +386,278 @@ const IllustratedMap = ({ search = '', activeSpaceName, spaceId = null, editing 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!drag.current || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
-    const x = snap(Math.max(0, e.clientX - rect.left - drag.current.dx));
-    const y = snap(Math.max(0, e.clientY - rect.top - drag.current.dy));
+    // Nas plantas do design a mesa anda de 1 em 1 px (o design não segue a grade de 20).
+    const fine = isDesign ? Math.round : snap;
+    const x = fine(Math.max(0, e.clientX - rect.left - drag.current.dx));
+    const y = fine(Math.max(0, e.clientY - rect.top - drag.current.dy));
     drag.current.moved = true;
     onDragEnd?.(drag.current.id, x, y);
   };
   const onPointerUp = () => { drag.current = null; setDragId(null); };
 
+  /** Estações, móveis vinculados e totais de um setor desenhado no canvas. */
+  const buildScene = (sid: string | null, items: FurnitureItem[]) => {
+    const linkedIds = new Set(items.map((item) => item.stationId).filter((id): id is string => !!id));
+    const mapStations = allStations.filter((s) => s.spaceId === sid);
+    // "Itens do departamento" não é mesa: aparece como caixa abaixo da planta.
+    const department = mapStations.find((s) => s.departmentGeneral);
+    const departmentCount = department ? getAssetsForStation(department.id).length : 0;
+    const guiche = designPlantKeyFor(spaces.find((s) => s.id === sid)) === 'reconhecimento';
+    const tiles = mapStations.filter((s) => !linkedIds.has(s.id) && !s.departmentGeneral).map((st, idx) => {
+      const t = makeTile(st);
+      const pos: Pos = positions[st.id] ?? (st.positionX != null && st.positionY != null ? { x: st.positionX, y: st.positionY } : { x: 30 + (idx % 4) * 230, y: 60 + Math.floor(idx / 4) * 280 });
+      return { ...t, pos };
+    });
+    const linked = items.map((item) => {
+      const station = item.stationId ? allStations.find((candidate) => candidate.id === item.stationId) : undefined;
+      const stationAssets = station ? getAssetsForStation(station.id) : [];
+      const furnitureAsset = item.assetId ? useInventoryStore.getState().assets.find((asset) => asset.id === item.assetId) : undefined;
+      const employee = station ? getEmployeeForStation(station.id) : undefined;
+      // Peça do design ligada a uma estação: a mesa desenha só o equipamento que a estação tem.
+      const adapted = station && item.kind === 'design' && item.html && !item.guiche ? adaptDeskHtml(item.html, stationAssets) : undefined;
+      return { item, station, stationAssets, furnitureAsset, employee, adapted, extras: [] as Asset[] };
+    }).filter((entry) => entry.station || entry.furnitureAsset);
+    const htmlOverrides: Record<string, string> = Object.fromEntries(linked.filter((e) => e.adapted).map((e) => [e.item.id, e.adapted!.html]));
+    // Equipamento solto do design (teclado, mouse, gabinete sobre um balcão) pertence à
+    // estação mais próxima: conta como desenhado e some quando a estação não tem o item.
+    const center = (f: FurnitureItem) => ({ x: f.x + f.width / 2, y: f.y + f.height / 2 });
+    const drawnBy = new Map(linked.map((e) => {
+      const drawn = new Set(e.adapted?.drawn ?? []);
+      // Guichê do design: a mesa é desenhada com os patrimônios da estação.
+      if (e.item.guiche) guicheDrawn(e.stationAssets).forEach((id) => drawn.add(id));
+      // Mesa pintada na própria imagem (Livros): o equipamento básico já está no desenho.
+      if (e.item.html?.includes('/livros/')) e.stationAssets.filter(isBasicEquipment).forEach((a) => drawn.add(a.id));
+      return [e.item.id, drawn];
+    }));
+    // Guichê do design ligado a uma estação: desenhado pelo componente com os patrimônios reais.
+    const nodeOverrides = Object.fromEntries(linked.filter((e) => e.item.guiche && e.station)
+      .map((e) => [e.item.id, <GuicheDesk key={e.item.id} assets={e.stationAssets} />]));
+    for (const piece of items) {
+      const eq = piece.kind === 'design' && !piece.stationId ? equipmentPieceKind(piece.html) : undefined;
+      if (!eq) continue;
+      const c = center(piece);
+      const owner = linked.filter((e) => e.station)
+        .map((e) => ({ e, d: Math.hypot(center(e.item).x - c.x, center(e.item).y - c.y) }))
+        .sort((a, b) => a.d - b.d)[0];
+      if (!owner || owner.d > 260) continue;
+      const drawn = drawnBy.get(owner.e.item.id)!;
+      const free = owner.e.stationAssets.find((a) => eq.is(a) && !drawn.has(a.id));
+      if (free) drawn.add(free.id); else htmlOverrides[piece.id] = '';
+    }
+    for (const e of linked) e.extras = e.stationAssets.filter((a) => !isFurnitureAsset(a) && !drawnBy.get(e.item.id)!.has(a.id));
+    // Um móvel cujo patrimônio já está vinculado a uma estação não conta duas vezes.
+    const assignedAssetIds = new Set(useInventoryStore.getState().assignments.filter((a) => a.status === 'ACTIVE').map((a) => a.assetId));
+    const total = tiles.reduce((s, t) => s + t.count, 0) + departmentCount
+      + linked.reduce((sum, entry) => sum + entry.stationAssets.length + (entry.furnitureAsset && !assignedAssetIds.has(entry.furnitureAsset.id) ? 1 : 0), 0);
+    return { mapStations, tiles, linked, total, guiche, htmlOverrides, nodeOverrides, department, departmentCount };
+  };
+
+  /** Camadas do canvas: ambiente, paredes, móveis vinculados e estações. */
+  const renderScene = (scene: ReturnType<typeof buildScene>, items: FurnitureItem[], opts: { interactive: boolean; flipLabels?: boolean; canvasW: number; canvasH: number }) => {
+    const edit = opts.interactive && editing;
+    const flip = opts.flipLabels ? 'rotate(180deg)' : undefined;
+    return (
+      <>
+        {/* Camada de mobília do ambiente, atrás das estações */}
+        <EnvironmentLayer items={items} htmlOverrides={scene.htmlOverrides} nodeOverrides={scene.nodeOverrides} editing={edit} selectedId={edit ? selectedFurnId : null} showLocked={showLocked} onSelect={(id) => onSelectFurn?.(id)} onChange={(its) => onFurnitureChange?.(its)} canvasRef={canvasRef} />
+        {/* Paredes desenhadas por cantos (polilinha, emendas limpas + cotas) */}
+        <WallLayer furniture={items} editing={edit} wallDraw={edit && wallDraw} selectedId={edit ? selectedFurnId : null} canvasW={opts.canvasW} canvasH={opts.canvasH} newId={makeFurnId} onSelect={(id) => onSelectFurn?.(id)} onChange={(its) => onFurnitureChange?.(its)} />
+        {!edit && scene.linked.map(({ item, station, stationAssets, furnitureAsset, employee, extras }) => {
+          const stationMatches = !!q && !!station && [station.code, station.name, employee?.fullName, ...stationAssets.flatMap((asset) => [asset.assetCode, asset.description])]
+            .some((value) => value?.toLowerCase().includes(q));
+          const assetMatches = !!q && !!furnitureAsset && [furnitureAsset.assetCode, furnitureAsset.description, furnitureAsset.type]
+            .some((value) => value.toLowerCase().includes(q));
+          const highlighted = stationMatches || assetMatches;
+          const attention = stationAssets.some((a) => a.status === 'MAINTENANCE');
+          const primaryAction = station ? () => onStationClick(station.id) : furnitureAsset && onAssetClick ? () => onAssetClick(furnitureAsset.id) : undefined;
+          const occupant = employee?.fullName ?? (station?.name && station.name !== station.code ? station.name : undefined);
+          // Área clicável = caixa do móvel já girado (ex.: divisória em pé, rotação 90°).
+          const rad = ((item.rotation || 0) * Math.PI) / 180;
+          const boxW = Math.abs(item.width * Math.cos(rad)) + Math.abs(item.height * Math.sin(rad));
+          const boxH = Math.abs(item.width * Math.sin(rad)) + Math.abs(item.height * Math.cos(rad));
+          const boxX = item.x + item.width / 2 - boxW / 2;
+          const boxY = item.y + item.height / 2 - boxH / 2;
+          const sub = `${stationAssets.length} ${stationAssets.length === 1 ? 'item' : 'itens'}${occupant ? ` · ${occupant}` : ''}`;
+          // Guichê do design: cartão no canto de cima, como na fileira do Reconhecimento.
+          const offset = item.labelOffset ?? (item.guiche ? { x: 4, y: 0 } : undefined);
+          const labelPos: CSSProperties = offset
+            ? { position: 'absolute', left: item.x + offset.x - boxX, top: item.y + offset.y - boxY, maxWidth: item.guiche ? 192 : 250 }
+            : { position: 'absolute', bottom: '100%', left: '50%', marginBottom: 4, transform: 'translateX(-50%)', minWidth: 'max-content' };
+          return (
+            <div key={`linked-${item.id}`} className="absolute z-[6]" style={{ left: boxX, top: boxY, width: boxW, height: boxH }}>
+              <button
+                type="button"
+                onClick={primaryAction}
+                className={cn('absolute inset-0 rounded-[10px] outline outline-2 outline-offset-2 outline-transparent transition-[outline-color] hover:outline-[rgba(138,110,50,.6)]', highlighted && 'outline-[#8A6E32]', attention && !highlighted && 'outline-[#B4342B]')}
+                title={station ? `${station.code} · ${sub}` : furnitureAsset ? `Abrir patrimônio ${furnitureAsset.assetCode}` : undefined}
+                aria-label={station ? `Abrir ponto de trabalho ${station.code}` : furnitureAsset ? `Abrir patrimônio ${furnitureAsset.assetCode}` : 'Abrir móvel'}
+              />
+              <div style={labelPos}>
+                <div style={{ transform: flip }}>
+                  {station && (
+                    <button type="button" onClick={() => onStationClick(station.id)} className="block max-w-full text-left">
+                      <DesignLabel code={station.code} sub={sub} state={highlighted ? 'search' : attention ? 'attention' : 'normal'} />
+                    </button>
+                  )}
+                  {station && <ExtraItems assets={extras} />}
+                  {furnitureAsset && (
+                    <button type="button" onClick={(event) => { event.stopPropagation(); onAssetClick?.(furnitureAsset.id); }} className="mt-0.5 block text-left" title={`${furnitureAsset.description} · patrimônio ${furnitureAsset.assetCode}`}>
+                      {station
+                        ? <span className="rounded bg-white/95 px-1.5 text-[9px] font-medium text-[#8A6E32] hover:underline">Móvel · patrimônio {furnitureAsset.assetCode}</span>
+                        : <DesignLabel code={furnitureAsset.assetCode} sub={furnitureAsset.description} state="normal" />}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        {scene.tiles.map(({ st, kind, state, sub, assets, rot, pos }) => scene.guiche ? (
+          // Guichê do Reconhecimento: mesa do design, com os patrimônios da estação.
+          <div
+            key={st.id}
+            onPointerDown={opts.interactive ? (e) => onPointerDown(e, st.id, pos) : undefined}
+            onClick={() => { if (!editing && !drag.current?.moved) onStationClick(st.id); }}
+            title={`${st.code} · ${sub}`}
+            className={cn('absolute select-none rounded-[10px] outline outline-2 outline-offset-2 outline-transparent transition-[outline-color]',
+              edit ? 'cursor-move hover:outline-[#00234B]/40' : 'cursor-pointer hover:outline-[rgba(138,110,50,.6)]',
+              state === 'search' && 'outline-[#8A6E32]', state === 'attention' && 'outline-[#B4342B]', dragId === st.id && 'z-10 outline-[#00234B]')}
+            style={{ left: pos.x, top: pos.y, width: GUICHE_W, height: GUICHE_H, touchAction: 'none' }}
+          >
+            <div style={{ position: 'absolute', inset: 0, transform: rot ? `rotate(${rot}deg)` : undefined, transition: dragId !== st.id ? 'transform .15s ease' : undefined }}>
+              <GuicheDesk assets={assets} />
+            </div>
+            <div style={{ position: 'absolute', left: 4, top: 0, maxWidth: 192, zIndex: 5, transform: flip }}>
+              <DesignLabel code={st.code} sub={sub} state={state} />
+              <ExtraItems assets={(() => { const drawn = guicheDrawn(assets); return assets.filter((a) => !drawn.has(a.id) && !isFurnitureAsset(a)); })()} style={{ maxWidth: 192 }} />
+            </div>
+            {edit && (
+              <button
+                title="Girar mesa"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onRotate?.(st.id); }}
+                className="absolute right-1 top-1 z-10 rounded-md border border-[#DCD7CF] bg-white/95 p-1 text-[#5C6675] shadow-sm hover:border-[#00234B]/40 hover:text-[#00234B]"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            key={st.id}
+            onPointerDown={opts.interactive ? (e) => onPointerDown(e, st.id, pos) : undefined}
+            onClick={() => { if (!editing && !drag.current?.moved) onStationClick(st.id); }}
+            className={cn(
+              'absolute select-none rounded-xl border-2 border-transparent p-2 transition-shadow',
+              state === 'search' && 'border-[#8A6E32] bg-brass/[0.06]',
+              state === 'attention' && 'border-[#B4342B] bg-danger/[0.05]',
+              edit ? 'cursor-move hover:border-[#00234B]/40' : 'cursor-pointer hover:border-border',
+              dragId === st.id && 'z-10 border-[#00234B] shadow-xl',
+            )}
+            style={{ left: pos.x, top: pos.y, width: TILE_W, touchAction: 'none', transform: flip }}
+          >
+            {edit && (
+              <button
+                title="Girar mesa"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onRotate?.(st.id); }}
+                className="absolute right-1 top-1 z-10 rounded-md border border-[#DCD7CF] bg-white/95 p-1 text-[#5C6675] shadow-sm hover:border-[#00234B]/40 hover:text-[#00234B]"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {edit && kind === 'workstation' && partsOf(assets).partitions > 0 && (
+              <button
+                title="Trocar o lado da divisória"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => { e.stopPropagation(); onPartitionSide?.(st.id); }}
+                className="absolute right-9 top-1 z-10 rounded-md border border-[#DCD7CF] bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#5C6675] shadow-sm hover:border-[#00234B]/40 hover:text-[#00234B]"
+              >
+                Divisória: {PARTITION_SIDE_LABEL[partitionSideOverrides[st.id] ?? st.partitionSide ?? 'AUTO']}
+              </button>
+            )}
+            <TileBody st={st} kind={kind} state={state} sub={sub} assets={assets} rot={rot} animate={dragId !== st.id} partitionSide={partitionSideOverrides[st.id]} />
+          </div>
+        ))}
+      </>
+    );
+  };
+
+  const pageBg: CSSProperties = { background: '#F1EDE4', backgroundImage: 'linear-gradient(rgba(0,0,0,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.045) 1px, transparent 1px)', backgroundSize: '26px 26px' };
+  const DESIGN_SHADOW = 'drop-shadow(0 10px 18px rgba(27,36,48,.22))';
+
+  const scene = buildScene(spaceId, furniture);
+  const margin = isDesign ? 0 : 60;
+  const canvasH = Math.max(isDesign ? 0 : 560, ...scene.tiles.map((t) => t.pos.y + (scene.guiche ? GUICHE_H : 300)), ...furniture.map((f) => f.y + f.height + (isDesign ? 0 : 40)));
+  const canvasW = Math.max(isDesign ? 0 : 1060, ...scene.tiles.map((t) => t.pos.x + (scene.guiche ? GUICHE_W : TILE_W + margin)), ...furniture.map((f) => f.x + f.width + margin));
+
+  const canvas = (
+    <div
+      ref={canvasRef}
+      className="relative"
+      style={{
+        width: canvasW,
+        height: canvasH,
+        ...(isDesign && !editing ? { filter: DESIGN_SHADOW } : {}),
+        ...(editing ? {
+          backgroundImage: [
+            'linear-gradient(rgba(0,35,75,.11) 1px, transparent 1px)',
+            'linear-gradient(90deg, rgba(0,35,75,.11) 1px, transparent 1px)',
+            'linear-gradient(rgba(0,35,75,.045) 1px, transparent 1px)',
+            'linear-gradient(90deg, rgba(0,35,75,.045) 1px, transparent 1px)',
+          ].join(', '),
+          backgroundSize: `${GRID * 5}px ${GRID * 5}px, ${GRID * 5}px ${GRID * 5}px, ${GRID}px ${GRID}px, ${GRID}px ${GRID}px`,
+        } : {}),
+      }}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerUp}
+      onClick={() => { if (editing) onSelectFurn?.(null); }}
+    >
+      {renderScene(scene, furniture, { interactive: true, canvasW, canvasH })}
+    </div>
+  );
+
+  const legend = (
+    <div className="mt-4 flex w-fit flex-wrap items-center gap-4 rounded-[9px] border border-[#DCD7CF] bg-white/95 px-4 py-2.5 text-[12px] text-[#5C6675]">
+      {scene.department && (
+        <button type="button" onClick={() => onStationClick(scene.department!.id)}
+          className="rounded-md border border-[#8A6E32]/50 bg-brass/[0.06] px-2.5 py-1 font-medium text-[#8A6E32] hover:bg-brass/[0.12]"
+          title="Móveis e itens de uso geral do setor (não pertencem a uma estação)">
+          Itens do departamento · {scene.departmentCount} {scene.departmentCount === 1 ? 'item' : 'itens'}
+        </button>
+      )}
+      <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-[#8A6E32]" />Resultado da busca</span>
+      <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-[#B4342B]" />Requer atenção</span>
+      {!isDesign && <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-dashed border-[#B9B3A9]" />Vaga livre</span>}
+      {editing && isDesign && <span className="text-[#8A6E32]">Arraste peças e mesas · paredes, piso e carpete ficam bloqueados (use “Mostrar estrutura” para editá-los) · selecione uma peça para girar, duplicar, bloquear ou vincular a uma estação</span>}
+      {editing && !isDesign && !wallDraw && <span className="text-[#8A6E32]">Grade: 1 quadrado = 20 px · paredes e portas encaixam nas linhas · a planta cresce conforme você espalha</span>}
+      {editing && wallDraw && <span className="text-[#8A6E32]">Clique em cada canto da parede · Shift libera o ângulo · Enter, duplo clique ou botão direito conclui · clique no 1º ponto fecha a sala · Esc sai</span>}
+    </div>
+  );
+
+  const title = `SETOR ${(activeSpaceName ?? 'INVENTÁRIO').toUpperCase()} · ${scene.total} ${scene.total === 1 ? 'PATRIMÔNIO' : 'PATRIMÔNIOS'}${editing ? ' · EDITANDO PLANTA' : ''}`;
+
   return (
-    <div className="h-full overflow-auto p-6" style={{ background: '#F1EDE4', backgroundImage: 'linear-gradient(rgba(0,0,0,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.045) 1px, transparent 1px)', backgroundSize: '26px 26px' }}>
-      {mapStations.length === 0 && !editing ? (
+    <div className="h-full overflow-auto p-6" style={pageBg}>
+      {scene.mapStations.length === 0 && furniture.length === 0 && !editing ? (
         <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
           <div className="mb-3 h-[94px] w-[170px] rounded-md border-2 border-dashed border-muted-foreground/40" />
           <p className="text-sm font-medium">Nenhuma estação neste mapa</p>
           <p className="mt-1 text-xs">Use “Nova estação” para começar a montar o ambiente</p>
         </div>
+      ) : isDesign ? (
+        // Planta do design: as próprias paredes do desenho fazem a moldura.
+        <div className="mx-auto flex w-max flex-col gap-[18px]">
+          <div style={mono}>{title}</div>
+          {canvas}
+          {legend}
+        </div>
       ) : (
         <div className="mx-auto rounded-xl border-[9px] border-[#2C3542] bg-white/20 p-6" style={{ width: canvasW + 48 }}>
-          <div style={{ ...mono, marginBottom: 14 }}>SETOR {(activeSpaceName ?? 'INVENTÁRIO').toUpperCase()} · {totalItems} {totalItems === 1 ? 'PATRIMÔNIO' : 'PATRIMÔNIOS'}{editing ? ' · EDITANDO PLANTA' : ''}</div>
-          <div
-            ref={canvasRef}
-            className="relative"
-            style={{
-              width: canvasW,
-              height: canvasH,
-              ...(editing ? {
-                backgroundImage: [
-                  'linear-gradient(rgba(0,35,75,.11) 1px, transparent 1px)',
-                  'linear-gradient(90deg, rgba(0,35,75,.11) 1px, transparent 1px)',
-                  'linear-gradient(rgba(0,35,75,.045) 1px, transparent 1px)',
-                  'linear-gradient(90deg, rgba(0,35,75,.045) 1px, transparent 1px)',
-                ].join(', '),
-                backgroundSize: `${GRID * 5}px ${GRID * 5}px, ${GRID * 5}px ${GRID * 5}px, ${GRID}px ${GRID}px, ${GRID}px ${GRID}px`,
-              } : {}),
-            }}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerLeave={onPointerUp}
-            onClick={() => { if (editing) onSelectFurn?.(null); }}
-          >
-            {/* Camada de mobília do ambiente, atrás das estações */}
-            <EnvironmentLayer items={furniture} editing={editing} selectedId={selectedFurnId} onSelect={(id) => onSelectFurn?.(id)} onChange={(its) => onFurnitureChange?.(its)} canvasRef={canvasRef} />
-            {/* Paredes desenhadas por cantos (polilinha, emendas limpas + cotas) */}
-            <WallLayer furniture={furniture} editing={editing} wallDraw={wallDraw} selectedId={selectedFurnId} canvasW={canvasW} canvasH={canvasH} newId={makeFurnId} onSelect={(id) => onSelectFurn?.(id)} onChange={(its) => onFurnitureChange?.(its)} />
-            {!editing && linkedFurniture.map(({ item, station, stationAssets, furnitureAsset, employee }) => {
-              const stationMatches = !!q && !!station && [station.code, station.name, employee?.fullName, ...stationAssets.flatMap((asset) => [asset.assetCode, asset.description])]
-                .some((value) => value?.toLowerCase().includes(q));
-              const assetMatches = !!q && !!furnitureAsset && [furnitureAsset.assetCode, furnitureAsset.description, furnitureAsset.type]
-                .some((value) => value.toLowerCase().includes(q));
-              const highlighted = stationMatches || assetMatches;
-              const primaryAction = station ? () => onStationClick(station.id) : furnitureAsset && onAssetClick ? () => onAssetClick(furnitureAsset.id) : undefined;
-              const occupant = employee?.fullName ?? (station?.name && station.name !== station.code ? station.name : undefined);
-              // Área clicável = caixa do móvel já girado (ex.: divisória em pé, rotação 90°).
-              const rad = ((item.rotation || 0) * Math.PI) / 180;
-              const boxW = Math.abs(item.width * Math.cos(rad)) + Math.abs(item.height * Math.sin(rad));
-              const boxH = Math.abs(item.width * Math.sin(rad)) + Math.abs(item.height * Math.cos(rad));
-              const boxX = item.x + item.width / 2 - boxW / 2;
-              const boxY = item.y + item.height / 2 - boxH / 2;
-              return (
-                <div key={`linked-${item.id}`} className="absolute z-[6]" style={{ left: boxX, top: boxY, width: boxW, height: boxH }}>
-                  <button
-                    type="button"
-                    onClick={primaryAction}
-                    className={cn('absolute inset-0 rounded-md border-2 border-transparent transition hover:border-[#8A6E32]/55 hover:bg-brass/[0.04]', highlighted && 'border-[#8A6E32] bg-brass/[0.08]')}
-                    title={station ? `Abrir ${station.code}` : furnitureAsset ? `Abrir patrimônio ${furnitureAsset.assetCode}` : undefined}
-                    aria-label={station ? `Abrir ponto de trabalho ${station.code}` : furnitureAsset ? `Abrir patrimônio ${furnitureAsset.assetCode}` : 'Abrir móvel'}
-                  />
-                  <div className="absolute bottom-full left-1/2 mb-1 min-w-max -translate-x-1/2 rounded-md border border-border bg-white/95 px-2 py-1 shadow-sm">
-                    {station && <button type="button" onClick={() => onStationClick(station.id)} className="block text-left">
-                      <span className="block text-[12px] font-semibold text-[#1B2430]">{station.code}</span>
-                      <span className="block text-[10px] text-[#8A9099]">{stationAssets.length} {stationAssets.length === 1 ? 'item' : 'itens'}{occupant ? ` · ${occupant}` : ''}</span>
-                    </button>}
-                    {furnitureAsset && station && <button type="button" onClick={(event) => { event.stopPropagation(); onAssetClick?.(furnitureAsset.id); }} className="mt-0.5 block text-[9px] font-medium text-[#8A6E32] hover:underline">Móvel · patrimônio {furnitureAsset.assetCode}</button>}
-                    {furnitureAsset && !station && <button type="button" onClick={(event) => { event.stopPropagation(); onAssetClick?.(furnitureAsset.id); }} className="block text-left" title={`${furnitureAsset.description} · patrimônio ${furnitureAsset.assetCode}`}>
-                      <span className="block text-[11px] font-semibold leading-tight text-[#1B2430]">{furnitureAsset.assetCode}</span>
-                      <span className="block text-[9px] leading-tight text-[#5C6675]">{furnitureAsset.description}</span>
-                    </button>}
-                  </div>
-                </div>
-              );
-            })}
-            {tiles.map(({ st, kind, state, sub, assets, rot, pos }) => (
-              <div
-                key={st.id}
-                onPointerDown={(e) => onPointerDown(e, st.id, pos)}
-                onClick={() => { if (!editing && !drag.current?.moved) onStationClick(st.id); }}
-                className={cn(
-                  'absolute select-none rounded-xl border-2 border-transparent p-2 transition-shadow',
-                  state === 'search' && 'border-[#8A6E32] bg-brass/[0.06]',
-                  state === 'attention' && 'border-[#B4342B] bg-danger/[0.05]',
-                  editing ? 'cursor-move hover:border-[#00234B]/40' : 'cursor-pointer hover:border-border',
-                  dragId === st.id && 'z-10 border-[#00234B] shadow-xl',
-                )}
-                style={{ left: pos.x, top: pos.y, width: TILE_W, touchAction: 'none' }}
-              >
-                {editing && (
-                  <button
-                    title="Girar mesa"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => { e.stopPropagation(); onRotate?.(st.id); }}
-                    className="absolute right-1 top-1 z-10 rounded-md border border-[#DCD7CF] bg-white/95 p-1 text-[#5C6675] shadow-sm hover:border-[#00234B]/40 hover:text-[#00234B]"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {editing && kind === 'workstation' && partsOf(assets).partitions > 0 && (
-                  <button
-                    title="Trocar o lado da divisória"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => { e.stopPropagation(); onPartitionSide?.(st.id); }}
-                    className="absolute right-9 top-1 z-10 rounded-md border border-[#DCD7CF] bg-white/95 px-1.5 py-0.5 text-[10px] font-medium text-[#5C6675] shadow-sm hover:border-[#00234B]/40 hover:text-[#00234B]"
-                  >
-                    Divisória: {PARTITION_SIDE_LABEL[partitionSideOverrides[st.id] ?? st.partitionSide ?? 'AUTO']}
-                  </button>
-                )}
-                <TileBody st={st} kind={kind} state={state} sub={sub} assets={assets} rot={rot} animate={dragId !== st.id} partitionSide={partitionSideOverrides[st.id]} />
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-4 flex w-fit flex-wrap items-center gap-4 rounded-[9px] border border-[#DCD7CF] bg-white/95 px-4 py-2.5 text-[12px] text-[#5C6675]">
-            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-[#8A6E32]" />Resultado da busca</span>
-            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-[#B4342B]" />Requer atenção</span>
-            <span className="flex items-center gap-2"><span className="h-3.5 w-3.5 rounded-[3px] border-2 border-dashed border-[#B9B3A9]" />Vaga livre</span>
-            {editing && !wallDraw && <span className="text-[#8A6E32]">Grade: 1 quadrado = 20 px · paredes e portas encaixam nas linhas · a planta cresce conforme você espalha</span>}
-            {editing && wallDraw && <span className="text-[#8A6E32]">Clique em cada canto da parede · Shift libera o ângulo · Enter, duplo clique ou botão direito conclui · clique no 1º ponto fecha a sala · Esc sai</span>}
-          </div>
+          <div style={{ ...mono, marginBottom: 14 }}>{title}</div>
+          {canvas}
+          {legend}
         </div>
       )}
     </div>

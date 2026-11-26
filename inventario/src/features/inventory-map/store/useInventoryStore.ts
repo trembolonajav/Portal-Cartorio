@@ -218,6 +218,7 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
         positionY: item.positionY ?? undefined,
         positionRotation: item.positionRotation ?? undefined,
         partitionSide: (item.partitionSide as Station['partitionSide']) || undefined,
+        departmentGeneral: item.departmentGeneral || undefined,
         lastConferenceAt: item.lastConferenceAt || undefined,
         lastConferenceBy: item.lastConferenceBy || undefined,
       }));
@@ -634,6 +635,11 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
           assetId: el.metadata?.assetId ? String(el.metadata.assetId) : undefined,
           points: Array.isArray(el.metadata?.points) ? (el.metadata!.points as number[][]) : undefined,
           thickness: typeof el.metadata?.thickness === 'number' ? (el.metadata!.thickness as number) : undefined,
+          html: typeof el.metadata?.html === 'string' ? (el.metadata.html as string) : undefined,
+          designZ: typeof el.metadata?.designZ === 'number' ? (el.metadata.designZ as number) : undefined,
+          locked: el.metadata?.locked === true ? true : undefined,
+          guiche: el.metadata?.guiche === true ? true : undefined,
+          labelOffset: el.metadata?.labelOffset && typeof el.metadata.labelOffset === 'object' ? (el.metadata.labelOffset as FurnitureItem['labelOffset']) : undefined,
         }))));
     } catch { return []; }
   },
@@ -655,6 +661,10 @@ export const useInventoryStore = create<InventoryState>((set, get) => ({
         stationId: f.stationId,
         assetId: f.assetId,
         ...(f.points ? { points: f.points, thickness: f.thickness } : {}),
+        ...(f.html ? { html: f.html, designZ: f.designZ ?? 0 } : {}),
+        ...(f.locked ? { locked: true } : {}),
+        ...(f.guiche ? { guiche: true } : {}),
+        ...(f.labelOffset ? { labelOffset: f.labelOffset } : {}),
       },
     })) as ApiLayoutElement[];
     await inventoryApi.saveLayout(spaceId, {

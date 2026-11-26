@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import type { CSSProperties } from 'react';
-import { RotateCw, X } from 'lucide-react';
+import type { CSSProperties, ReactNode } from 'react';
+import { Copy, Lock, LockOpen, RotateCw, X } from 'lucide-react';
 import type { FurnitureItem, FurnitureKind } from '@/features/inventory-map/types/inventoryMap.types';
 
 /* Camada de mobília do ambiente (paredes, armários, mesas de reunião, etc.).
@@ -51,7 +51,10 @@ const DoorView = ({ mirrored }: { mirrored: boolean }) => (
   </svg>
 );
 
-const FurnitureView = ({ f }: { f: FurnitureItem }) => {
+const FurnitureView = ({ f, html, node }: { f: FurnitureItem; html?: string; node?: ReactNode }) => {
+  if (node) return <div style={{ position: 'relative', width: '100%', height: '100%' }}>{node}</div>;
+  // Peça do design: o HTML original preenche a caixa do item (constante gerada do design, não vem de usuário).
+  if (f.kind === 'design') return <div style={{ position: 'relative', width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: html ?? f.html ?? '' }} />;
   if (f.kind === 'floor') return (
     <div
       aria-label={f.label || 'Piso'}
@@ -122,9 +125,17 @@ interface Props {
   onSelect: (id: string | null) => void;
   onChange: (items: FurnitureItem[]) => void;
   canvasRef: React.RefObject<HTMLDivElement>;
+  /** Mostra a estrutura bloqueada (paredes, piso) para ser selecionada e editada. */
+  showLocked?: boolean;
+  /** HTML ajustado das peças do design (mesa com o equipamento real da estação). */
+  htmlOverrides?: Record<string, string>;
+  /** Peças desenhadas por componente (ex.: guichê com os patrimônios da estação). */
+  nodeOverrides?: Record<string, ReactNode>;
 }
 
-const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canvasRef }: Props) => {
+const newCopyId = () => `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canvasRef, showLocked = false, htmlOverrides, nodeOverrides }: Props) => {
   const drag = useRef<null | { id: string; mode: 'move' | 'resize' | 'resize-length' | 'resize-thickness'; sx: number; sy: number; ox: number; oy: number; ow: number; oh: number; rotation: number }>(null);
 
   const pt = (e: React.PointerEvent) => {
@@ -162,10 +173,11 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
         // negativo necessário mantém a borda visual encostada no limite do mapa.
         const minX = (bounds.width - d.ow) / 2;
         const minY = (bounds.height - d.oh) / 2;
+        const fine = it.kind === 'design' ? Math.round : snap;
         return {
           ...it,
-          x: Math.max(minX, snap(rawX)),
-          y: Math.max(minY, snap(rawY)),
+          x: Math.max(minX, fine(rawX)),
+          y: Math.max(minY, fine(rawY)),
         };
       }
       const angle = d.rotation * Math.PI / 180;
@@ -195,6 +207,9 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
           height: Math.max(6, Math.round((d.oh + localDy) / 2) * 2),
         };
       }
+      if (it.kind === 'design') {
+        return { ...it, width: Math.max(4, Math.round(d.ow + localDx)), height: Math.max(1, Math.round(d.oh + localDy)) };
+      }
       const free = it.kind === 'floor' || it.kind === 'partition' || it.kind === 'label' || isDoor(it.kind);
       if (free) {
         return { ...it, width: Math.max(GRID, snap(d.ow + localDx)), height: Math.max(GRID, snap(d.oh + localDy)) };
@@ -223,6 +238,18 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
     return { ...it, rotation: (it.rotation + (isStructural(it.kind) ? 90 : 45)) % 360 };
   }));
   const remove = (id: string) => { onChange(items.filter((it) => it.id !== id)); onSelect(null); };
+  const duplicate = (id: string) => {
+    const src = items.find((it) => it.id === id);
+    if (!src) return;
+    // A cópia é só o móvel: não leva a estação nem o patrimônio vinculados.
+    const copy = { ...src, id: newCopyId(), x: src.x + 20, y: src.y + 20, stationId: undefined, assetId: undefined, locked: undefined };
+    onChange([...items, copy]);
+    onSelect(copy.id);
+  };
+  const toggleLock = (id: string) => {
+    onChange(items.map((it) => (it.id === id ? { ...it, locked: it.locked ? undefined : true } : it)));
+    onSelect(null);
+  };
 
   const handle: CSSProperties = { position: 'absolute', right: -9, bottom: -9, width: 18, height: 18, borderRadius: 4, background: '#00234B', border: '2px solid #fff', boxShadow: '0 1px 3px rgba(0,0,0,.35)', cursor: 'nwse-resize', touchAction: 'none' };
   const tbBtn: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, borderRadius: 6, background: '#fff', border: '1px solid #C7CDD4', boxShadow: '0 1px 3px rgba(0,0,0,.2)', cursor: 'pointer' };
@@ -233,6 +260,8 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
         // Paredes desenhadas por cantos (polilinha) são renderizadas pelo WallLayer (SVG).
         if (f.points && f.points.length >= 2) return null;
         const sel = editing && selectedId === f.id;
+        // Estrutura bloqueada: no editor, só responde quando "mostrar estrutura" está ligado.
+        const interactive = editing && (!f.locked || showLocked);
         const z = editing ? (sel ? 13 : 12) : 0;
         const visualBounds = rotatedSize(f.width, f.height, f.rotation);
         const visualLeft = f.x + (f.width - visualBounds.width) / 2;
@@ -244,22 +273,26 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
         const wallThicknessHandle: CSSProperties = horizontalWall
           ? { ...handle, right: 'auto', bottom: -7, left: '50%', transform: 'translateX(-50%)', width: 14, height: 14, cursor: 'ns-resize' }
           : { ...handle, right: -7, bottom: 'auto', top: '50%', transform: 'translateY(-50%)', width: 14, height: 14, cursor: 'ew-resize' };
-        const baseZ = f.kind === 'floor' ? 0 : isDoor(f.kind) ? 4 : f.kind === 'wall' || f.kind === 'partition' || f.kind === 'wall-module' ? 1 : 2;
+        const baseZ = f.kind === 'design' ? (f.designZ ?? 0) : f.kind === 'floor' ? 0 : isDoor(f.kind) ? 4 : f.kind === 'wall' || f.kind === 'partition' || f.kind === 'wall-module' ? 1 : 2;
         return (
           <div key={f.id}>
             <div
-              onPointerDown={editing ? (e) => down(e, f, 'move') : undefined}
-              onPointerMove={editing ? move : undefined}
-              onPointerUp={editing ? up : undefined}
-              onClick={editing ? (e) => { e.stopPropagation(); onSelect(f.id); } : undefined}
+              onPointerDown={interactive ? (e) => down(e, f, 'move') : undefined}
+              onPointerMove={interactive ? move : undefined}
+              onPointerUp={interactive ? up : undefined}
+              onClick={interactive ? (e) => { e.stopPropagation(); onSelect(f.id); } : undefined}
+              title={editing && interactive ? f.label : undefined}
               style={{
                 position: 'absolute', left: f.x, top: f.y, width: f.width, height: f.height,
                 transform: `rotate(${f.rotation}deg)`, transformOrigin: 'center', touchAction: 'none',
-                cursor: editing ? 'move' : 'default', zIndex: f.kind === 'floor' ? 0 : sel ? z : baseZ,
-                outline: sel ? '2px solid #00234B' : editing ? '1px dashed rgba(0,35,75,.32)' : undefined, outlineOffset: 2,
+                cursor: interactive ? 'move' : 'default',
+                // Peças do design mantêm a ordem do design também durante a edição.
+                zIndex: f.kind === 'floor' ? 0 : sel ? z : f.kind === 'design' ? baseZ : editing ? z : baseZ,
+                pointerEvents: editing && !interactive ? 'none' : undefined,
+                outline: sel ? '2px solid #00234B' : interactive && f.kind !== 'design' ? '1px dashed rgba(0,35,75,.32)' : undefined, outlineOffset: 2,
               }}
             >
-              <FurnitureView f={f} />
+              <FurnitureView f={f} html={htmlOverrides?.[f.id]} node={nodeOverrides?.[f.id]} />
               {sel && f.kind === 'wall' && (
                 <>
                   <div title="Esticar comprimento" onPointerDown={(e) => down(e, f, 'resize-length')} onPointerMove={move} onPointerUp={up} style={wallLengthHandle} />
@@ -271,6 +304,8 @@ const EnvironmentLayer = ({ items, editing, selectedId, onSelect, onChange, canv
             {sel && (
               <div style={{ position: 'absolute', left: Math.max(0, visualLeft), top: Math.max(0, visualTop - 32), zIndex: 20, display: 'flex', gap: 5 }}>
                 <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); rotate(f.id); }} style={tbBtn} title={`Girar ${isStructural(f.kind) ? 90 : 45}°`}><RotateCw size={15} color="#00234B" /></div>
+                <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); duplicate(f.id); }} style={tbBtn} title="Duplicar"><Copy size={15} color="#00234B" /></div>
+                <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); toggleLock(f.id); }} style={tbBtn} title={f.locked ? 'Desbloquear' : 'Bloquear (vira estrutura)'}>{f.locked ? <LockOpen size={15} color="#00234B" /> : <Lock size={15} color="#00234B" />}</div>
                 <div onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); remove(f.id); }} style={tbBtn} title="Remover"><X size={15} color="#B4342B" /></div>
               </div>
             )}

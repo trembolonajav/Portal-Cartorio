@@ -4,10 +4,16 @@ import com.assetguardian.backend.api.dto.UnregisteredStockItemPhotoResponse;
 import com.assetguardian.backend.api.dto.UnregisteredStockItemRequest;
 import com.assetguardian.backend.api.dto.UnregisteredStockItemResponse;
 import com.assetguardian.backend.domain.Asset;
+import com.assetguardian.backend.domain.AssignmentStatus;
+import com.assetguardian.backend.domain.Space;
+import com.assetguardian.backend.domain.Station;
 import com.assetguardian.backend.domain.UnregisteredStockItem;
 import com.assetguardian.backend.domain.UnregisteredStockItemPhoto;
 import com.assetguardian.backend.domain.UnregisteredStockItemStatus;
+import com.assetguardian.backend.repository.AssetAssignmentRepository;
 import com.assetguardian.backend.repository.AssetRepository;
+import com.assetguardian.backend.repository.SpaceRepository;
+import com.assetguardian.backend.repository.StationRepository;
 import com.assetguardian.backend.repository.UnregisteredStockItemPhotoRepository;
 import com.assetguardian.backend.repository.UnregisteredStockItemRepository;
 import java.io.IOException;
@@ -34,6 +40,10 @@ public class UnregisteredStockItemService {
     private final UnregisteredStockItemRepository itemRepository;
     private final UnregisteredStockItemPhotoRepository photoRepository;
     private final AssetRepository assetRepository;
+    private final StationRepository stationRepository;
+    private final SpaceRepository spaceRepository;
+    private final AssetAssignmentRepository assignmentRepository;
+    private final InventoryCommandService inventoryCommandService;
 
     @Value("${app.unregistered-stock-items.storage-path:/app/storage/unregistered-stock-items}")
     private String storagePath;
@@ -65,6 +75,16 @@ public class UnregisteredStockItemService {
         item.setModel(blankToNull(request.model()));
         item.setSerialNumber(blankToNull(request.serialNumber()));
         item.setNotes(blankToNull(request.notes()));
+        item.setTagNumber(blankToNull(request.tagNumber()));
+        if (request.stationId() != null) {
+            Station station = stationRepository.findById(request.stationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Estacao nao encontrada"));
+            item.setStation(station);
+            item.setSpace(station.getSpace());
+        } else if (request.spaceId() != null) {
+            item.setSpace(spaceRepository.findById(request.spaceId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Departamento nao encontrado")));
+        }
         item.setConditionGrade(required(request.conditionGrade()));
         item.setFunctionalStatus(required(request.functionalStatus()));
         item.setConditionNotes(required(request.conditionNotes()));
@@ -131,6 +151,16 @@ public class UnregisteredStockItemService {
         asset.setFunctionalStatus(item.getFunctionalStatus());
         asset.setConditionNotes(item.getConditionNotes());
         assetRepository.save(asset);
+        // Encontrado numa estação: o patrimônio vai para ela. Item de uso do departamento:
+        // vai para os "Itens do departamento" do setor.
+        Station target = item.getStation() != null ? item.getStation() : generalStationOf(item.getSpace());
+        if (target != null && assignmentRepository.findByAssetIdAndStatus(asset.getId(), AssignmentStatus.ACTIVE).isEmpty()) {
+            String where = item.getStation() != null
+                ? "encontrado na estacao " + target.getCode()
+                : "uso do departamento " + item.getSpace().getName();
+            inventoryCommandService.linkAsset(asset.getId(), target.getId(), username,
+                "Cadastro pendente " + item.getProvisionalCode() + ": " + where);
+        }
         UnregisteredStockItem saved = itemRepository.save(item);
         List<UnregisteredStockItemPhotoResponse> photos = photoRepository.findByItemIdOrderByUploadedAt(itemId)
             .stream().map(UnregisteredStockItemPhotoResponse::from).toList();
@@ -146,6 +176,11 @@ public class UnregisteredStockItemService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Arquivo da foto nao encontrado");
         }
         return new StoredPhoto(path, photo.getFileName(), photo.getMimeType());
+    }
+
+    private Station generalStationOf(Space space) {
+        if (space == null) return null;
+        return stationRepository.findFirstBySpaceIdAndDepartmentGeneralTrue(space.getId()).orElse(null);
     }
 
     private String safeName(String name) {

@@ -449,6 +449,10 @@ public class InventoryCommandService {
         if (request.partitionSide() != null) {
             station.setPartitionSide("AUTO".equals(request.partitionSide()) ? null : request.partitionSide());
         }
+        // Ausente = mantém (as telas que não tratam disso não alteram o tipo do registro).
+        if (request.departmentGeneral() != null) {
+            station.setDepartmentGeneral(request.departmentGeneral());
+        }
     }
 
     private void applyAsset(Asset asset, AssetRequest request) {
@@ -665,6 +669,7 @@ public class InventoryCommandService {
             station.getPositionY(),
             station.getPositionRotation(),
             station.getPartitionSide(),
+            station.isDepartmentGeneral(),
             station.getLastConferenceAt(),
             station.getLastConferenceBy(),
             assetCount
